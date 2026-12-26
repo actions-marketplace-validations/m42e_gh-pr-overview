@@ -13,6 +13,7 @@
     "preview.mjs",
     "src",
     "docs/plugins.md",
+    "docs/overview-example-dark.png",
     "docs/overview-example.png"
   ],
   "engines": {
