@@ -7,7 +7,7 @@ import { git } from "../src/analysis/git.mjs";
 import { findChanges, renderHtmlOverview } from "../src/overview.mjs";
 import { renderPreviewPage } from "../src/report/preview.mjs";
 
-const exampleCommit = "c222a7a82fd6d7e120dc64f920126f12a18b2bb5";
+const exampleCommit = "547bd31a1d58091064b1a0b1376ecea5bf7a918b";
 const exampleEntry = "config-entries.mjs · workflowStepPositions";
 const root = new URL("../", import.meta.url);
 const repository = { cwd: fileURLToPath(root) };
@@ -43,9 +43,12 @@ async function main() {
     page: "Commit change overview",
     report: renderHtmlOverview(files, { repositoryUrl }),
   });
-  const output = values.output === undefined
-    ? fileURLToPath(new URL("docs/overview-example.png", root))
-    : resolve(values.output);
+  const outputs = values.output === undefined
+    ? {
+        light: fileURLToPath(new URL("docs/overview-example.png", root)),
+        dark: fileURLToPath(new URL("docs/overview-example-dark.png", root)),
+      }
+    : { light: resolve(values.output) };
   const entry = values.entry ?? (head === exampleCommit ? exampleEntry : undefined);
 
   const browser = await chromium.launch();
@@ -53,7 +56,6 @@ async function main() {
     const page = await browser.newPage({
       viewport: { width: 1440, height: 565 },
       deviceScaleFactor: 2,
-      colorScheme: "light",
     });
     await page.route("**/*", (route) => route.abort());
     await page.setContent(html);
@@ -63,11 +65,14 @@ async function main() {
       : tree.getByRole("button", { name: `Diff: ${entry}`, exact: true });
     if (entry !== undefined || await trigger.count()) {
       await trigger.click({ timeout: 5000 });
-      await page.locator(".diff-pane pre").waitFor({ timeout: 5000 });
+      await page.locator(".diff-pane pre:visible").waitFor({ timeout: 5000 });
       await page.mouse.move(0, 0);
     }
-    await writeFile(output, await page.screenshot());
-    console.log(output);
+    for (const [colorScheme, output] of Object.entries(outputs)) {
+      await page.emulateMedia({ colorScheme });
+      await writeFile(output, await page.screenshot());
+      console.log(output);
+    }
   } finally {
     await browser.close();
   }

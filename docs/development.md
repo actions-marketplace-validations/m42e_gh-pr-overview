@@ -160,7 +160,7 @@ For uncommitted changes, pass `--local`, `--staged`, or `--unstaged` instead of
 setting the commits, for example
 `npm --prefix path/to/gh-pr-overview run --silent overview -- --staged`.
 
-### Regenerate the README screenshot
+### Regenerate the README screenshots
 
 After installing the project dependencies, install Playwright's Chromium once
 and run the screenshot script:
@@ -171,10 +171,11 @@ npm run screenshot
 ```
 
 The script compares commit
-[`c222a7a`](https://github.com/m42e/gh-pr-overview/commit/c222a7a82fd6d7e120dc64f920126f12a18b2bb5)
+[`547bd31`](https://github.com/m42e/gh-pr-overview/commit/547bd31a1d58091064b1a0b1376ecea5bf7a918b)
 with its first parent, opens the
-`workflowStepPositions` diff, and replaces `docs/overview-example.png`.
-To preview another local commit with a parent, choose an output path:
+`workflowStepPositions` diff, and updates `docs/overview-example.png` (light)
+and `docs/overview-example-dark.png` (dark). The README follows the reader's theme.
+Use `--output` to save a single light preview of another local commit with a parent:
 
 ```sh
 npm run screenshot -- HEAD --output /tmp/overview.png

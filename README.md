@@ -1,6 +1,9 @@
 # gh-pr-overview
 
-![HTML preview of a pull request](./docs/overview-example.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/overview-example-dark.png">
+  <img alt="gh-pr-overview showing the changed file tree and the workflowStepPositions diff" src="./docs/overview-example.png">
+</picture>
 
 Once the [GitHub Action](#github-action) runs, open the pull request's **Checks**, choose the **PR change overview** workflow
 run and select **Summary** to see:
