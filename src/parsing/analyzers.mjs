@@ -99,23 +99,5 @@ const markdown = {
   emptyNote: "No Markdown section changes detected.",
 };
 
-const builtIns = [functions, config, workflow, markdown];
-
-export function createPluginRegistry(plugins) {
-  const inDisplayOrder = [...builtIns, ...plugins];
-  const inMatchOrder = [...plugins, ...builtIns.toReversed()];
-  const ids = new Set(["kind", "before", "after", "diff", "note", "description"]);
-  for (const { id, label, matches, collect } of inDisplayOrder) {
-    if (typeof id !== "string" || !id.trim() || ids.has(id) || Object.hasOwn(Object.prototype, id)) {
-      throw new TypeError(`Invalid or duplicate overview plugin id: ${id}`);
-    }
-    if (typeof label !== "string" || !label.trim() || typeof matches !== "function" || typeof collect !== "function") {
-      throw new TypeError(`Overview plugin ${id} needs a label, matches hook, and collect hook.`);
-    }
-    ids.add(id);
-  }
-  return {
-    plugins: inDisplayOrder,
-    select: (context) => inMatchOrder.find((plugin) => plugin.matches(context)),
-  };
-}
+// Later entries take precedence, so workflows override generic YAML handling.
+export const analyzers = [functions, config, workflow, markdown];

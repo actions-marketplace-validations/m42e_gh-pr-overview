@@ -1,5 +1,5 @@
 // [name, icon label, colour (mostly GitHub Linguist), extensions or exact file names]
-const types = [
+export const types = [
   ["JavaScript", "JS", "#f1e05a", ".js", ".mjs", ".cjs", ".jsx"],
   ["TypeScript", "TS", "#3178c6", ".ts", ".mts", ".cts", ".tsx"],
   ["Python", "PY", "#3572a5", ".py", ".pyi"],

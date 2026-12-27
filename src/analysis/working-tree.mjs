@@ -5,7 +5,7 @@ import { localScopes } from "../local-scopes.mjs";
 import { analyzeChanges } from "./changes.mjs";
 import { git } from "./git.mjs";
 
-export async function findWorkingTreeChanges(scope, cwd, registry) {
+export async function findWorkingTreeChanges(scope = "all", cwd = process.cwd()) {
   const { from, to } = localScopes[scope] ?? {};
   if (!from) throw new Error(`Unknown local change scope: ${scope}. Use ${Object.keys(localScopes).join(", ")}.`);
   const output = (repo, ...args) => git(repo, ...args).toString("utf8").trim();
@@ -52,7 +52,7 @@ export async function findWorkingTreeChanges(scope, cwd, registry) {
         return output(repo, "write-tree");
       },
     };
-    return await analyzeChanges(repo, snapshots[from](), snapshots[to](), registry);
+    return await analyzeChanges(repo, snapshots[from](), snapshots[to]());
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

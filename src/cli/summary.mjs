@@ -1,13 +1,12 @@
 import { appendFileSync } from "node:fs";
-import { loadOverview, pluginOptions } from "./plugins.mjs";
+import { findChanges, findLocalChanges, renderOverview } from "../overview.mjs";
 import { parseArgs } from "node:util";
 import { invocationDirectory, localScopeOptions, selectedLocalScope } from "./local-options.mjs";
 
 export async function runSummary() {
-  const { values } = parseArgs({ options: { ...localScopeOptions, ...pluginOptions } });
+  const { values } = parseArgs({ options: localScopeOptions });
   const scope = selectedLocalScope(values);
   const cwd = invocationDirectory("overview");
-  const { findChanges, findLocalChanges, renderOverview } = await loadOverview(cwd, values.plugin);
   const { BASE_SHA, HEAD_SHA, PR_NUMBER, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_STEP_SUMMARY } = process.env;
   const repositoryUrl = GITHUB_SERVER_URL && GITHUB_REPOSITORY && `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}`;
   const summary = scope

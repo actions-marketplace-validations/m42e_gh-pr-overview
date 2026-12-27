@@ -24,8 +24,8 @@ const aliases = {
   rust: "rs", scheme: "scm ss", solidity: "sol", terraform: "tf tfvars", typescript: "ts mts cts",
   typst: "typ", xml: "svg xsd xsl xslt pom", yaml: "yml",
 };
-const extensions = new Map(Object.entries(aliases).flatMap(([grammar, list]) => list.split(" ").map((ext) => [ext, grammar])));
-const filenames = new Map([
+export const extensions = new Map(Object.entries(aliases).flatMap(([grammar, list]) => list.split(" ").map((ext) => [ext, grammar])));
+export const filenames = new Map([
   [".bashrc", "bash"], [".bash_profile", "bash"], [".editorconfig", "editorconfig"],
   [".gitattributes", "gitattributes"], [".gitconfig", "git_config"], [".gitignore", "gitignore"],
   [".gitmodules", "git_config"], [".vimrc", "vim"], ["cmakelists.txt", "cmake"],
@@ -37,6 +37,11 @@ const filenames = new Map([
 export const hasDedicatedFunctions = (grammar) => dedicated.has(grammar);
 
 export function grammarForPath(path) {
+  const name = detectGrammar(path);
+  return Object.hasOwn(manifest, name) ? name : undefined;
+}
+
+function detectGrammar(path) {
   const filename = basename(path).toLowerCase();
   if (filenames.has(filename)) return filenames.get(filename);
   if (/^(dockerfile|containerfile)\./.test(filename)) return "dockerfile";

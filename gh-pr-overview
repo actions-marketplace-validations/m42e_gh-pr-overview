@@ -1,4 +1,18 @@
 #!/usr/bin/env node
-import { runPreview } from "./src/cli/preview.mjs";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { localPlatform } from "./src/cli/platforms.mjs";
 
-await runPreview({ overwrite: true });
+// A local gh installation links to this launcher. Published installations
+// already point at the matching native executable selected by gh.
+const platform = localPlatform();
+const binary = platform && fileURLToPath(new URL(`./dist/${platform.asset}`, import.meta.url));
+if (binary && existsSync(binary)) {
+  const result = spawnSync(binary, process.argv.slice(2), { stdio: "inherit" });
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? (result.signal === "SIGINT" ? 130 : 1);
+} else {
+  const { runPreview } = await import("./src/cli/preview.mjs");
+  await runPreview({ overwrite: true });
+}

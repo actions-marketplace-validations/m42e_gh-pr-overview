@@ -1,3 +1,4 @@
+import { analyzers } from "../parsing/analyzers.mjs";
 import { localScopes } from "../local-scopes.mjs";
 import { fileType } from "./file-types.mjs";
 
@@ -25,12 +26,11 @@ function sourceLink(repositoryUrl, version, label, { line, title }) {
   return link(`${repositoryUrl}/blob/${version.revision}/${path}${line ? `#L${line}` : ""}`, label, title);
 }
 
-function fileLabel({ before, after, description }, name, repositoryUrl, diff) {
+function fileLabel({ before, after }, name, repositoryUrl, diff) {
   const renamed = before && after && before.path !== after.path;
   const source = (version, title) => repositoryUrl ? sourceLink(repositoryUrl, version, "↗", { title }) : "";
   const metadata = [source(after ?? before, renamed ? "View source after rename" : "View file source")];
   if (renamed) metadata.push(`from ${code(before.path)} ${source(before, "View source before rename")}`.trimEnd());
-  if (description) metadata.push(code(description));
   const details = metadata.filter(Boolean).join(" &middot; ");
   return `<strong>${diffName(code(name), diff)}</strong>${details ? ` ${secondary(details)}` : ""}`;
 }
@@ -121,12 +121,12 @@ function typeFilter(files) {
 
 const removedFirst = (a, b) => Number(b.kind === "Removed") - Number(a.kind === "Removed");
 
-function renderFile(file, name, plugins, repositoryUrl, showDiff, html) {
+function renderFile(file, name, repositoryUrl, showDiff, html) {
   const path = (file.after ?? file.before).path;
   const diff = showDiff(file.diff, path);
   const type = html && fileType(path);
   const label = `${changeSymbol(file.kind)} ${html ? fileIcon(type) : ""}${fileLabel(file, name, repositoryUrl, diff)}${diffStat(file.diff, html)}`;
-  const entries = plugins.flatMap(({ id, scopeEnd }) =>
+  const entries = analyzers.flatMap(({ id, scopeEnd }) =>
     (file[id] ?? []).map((entry) => ({ ...entry, scopeEnd: scopeEnd?.(entry.name) })),
   );
   if (html) entries.sort(removedFirst);
@@ -147,7 +147,7 @@ function renderFile(file, name, plugins, repositoryUrl, showDiff, html) {
   return `${item}<details open class="file">\n<summary>${label}</summary>${inside}\n<ul>\n${rows.join("")}</ul>\n</details>${after}\n</li>\n`;
 }
 
-function renderTree(files, plugins, repositoryUrl, remaining, showDiff = noDiff, asHtml = false) {
+function renderTree(files, repositoryUrl, remaining, showDiff = noDiff, asHtml = false) {
   const directory = () => ({ folders: new Map(), files: [] });
   const root = directory();
   for (const file of files) {
@@ -176,7 +176,7 @@ function renderTree(files, plugins, repositoryUrl, remaining, showDiff = noDiff,
     }
     if (asHtml) node.files.sort((a, b) => removedFirst(a.file, b.file));
     for (const { file, name } of node.files) {
-      const html = renderFile(file, name, plugins, repositoryUrl, showDiff, asHtml);
+      const html = renderFile(file, name, repositoryUrl, showDiff, asHtml);
       const size = Buffer.byteLength(html);
       if (size > remaining) {
         omitted = true;
@@ -206,10 +206,10 @@ function reportText(scope) {
     };
 }
 
-function overviewCounts(files, plugins) {
+function overviewCounts(files) {
   const bold = (label) => `**${label}**`;
   const summary = [bold(`${files.length} ${files.length === 1 ? "file" : "files"} changed`)];
-  for (const { id, label, showEmptyCount } of plugins) {
+  for (const { id, label, showEmptyCount } of analyzers) {
     const counts = { Added: 0, Modified: 0, Removed: 0 };
     for (const file of files) {
       for (const entry of file[id] ?? []) counts[entry.kind]++;
@@ -228,24 +228,24 @@ function prDiffLink(repositoryUrl, prNumber) {
     : "";
 }
 
-export function renderMarkdown(files, plugins, { repositoryUrl, prNumber, scope } = {}) {
+export function renderMarkdown(files, { repositoryUrl, prNumber, scope } = {}) {
   const text = reportText(scope);
   const title = `## ${text.heading}\n\n`;
   if (!files.length) return `${title}${text.empty}\n`;
-  const header = `${title}${overviewCounts(files, plugins)}\n\n`;
+  const header = `${title}${overviewCounts(files)}\n\n`;
   const prLink = prDiffLink(repositoryUrl, prNumber);
   const footer = prLink ? `${prLink}\n` : "";
   const heading = "### Changed files\n\n";
   const limitNotice = "\n> Some entries were omitted to fit GitHub's 1 MiB job summary limit.\n";
   const diffLimitNotice = "\n> Some diff previews were omitted to fit GitHub's 1 MiB job summary limit.\n";
   const available = maxSummaryBytes - Buffer.byteLength(header + heading + footer + limitNotice + diffLimitNotice);
-  const { html, omitted } = renderTree(files, plugins, repositoryUrl, available);
+  const { html, omitted } = renderTree(files, repositoryUrl, available);
   if (omitted) return header + (html ? heading + html : "") + footer + limitNotice;
 
   // Fit the tree first; inline patches must not displace its entries.
   let patchBudget = available - Buffer.byteLength(html);
   let diffsOmitted = false;
-  const withDiffs = renderTree(files, plugins, repositoryUrl, available, (diff, title) => {
+  const withDiffs = renderTree(files, repositoryUrl, available, (diff, title) => {
     if (!diff) return noDiff();
     const preview = renderDiff(diff, title, undefined, text.shortened);
     const size = Buffer.byteLength(preview.body);
@@ -260,11 +260,11 @@ export function renderMarkdown(files, plugins, { repositoryUrl, prNumber, scope 
 }
 
 // The preview page's <h1> already names the PR or local scope, so the report adds no headings of its own.
-export function renderHtml(files, plugins, { repositoryUrl, prNumber, scope } = {}) {
+export function renderHtml(files, { repositoryUrl, prNumber, scope } = {}) {
   const text = reportText(scope);
   if (!files.length) return `<p>${text.empty}</p>\n`;
   let id = 0;
-  const { html } = renderTree(files, plugins, repositoryUrl, Infinity, (diff, name) =>
+  const { html } = renderTree(files, repositoryUrl, Infinity, (diff, name) =>
     diff ? renderDiff(diff, name, `diff-${++id}`, text.shortened) : noDiff(), true,
   );
   const prLink = prDiffLink(repositoryUrl, prNumber);

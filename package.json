@@ -1,6 +1,6 @@
 {
   "name": "gh-pr-overview",
-  "version": "0.2.2",
+  "version": "0.4.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -12,7 +12,6 @@
     "change-overview.mjs",
     "preview.mjs",
     "src",
-    "docs/plugins.md",
     "docs/overview-example-dark.png",
     "docs/overview-example.png"
   ],
@@ -21,6 +20,7 @@
   },
   "scripts": {
     "build:extension": "node scripts/build-extension.mjs",
+    "languages": "node scripts/grammars.mjs",
     "overview": "node change-overview.mjs",
     "preview": "node preview.mjs",
     "screenshot": "node scripts/screenshot.mjs",

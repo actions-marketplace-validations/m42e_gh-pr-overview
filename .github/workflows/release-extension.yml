@@ -1,6 +1,7 @@
 name: Release GitHub CLI extension
 
 on:
+  workflow_dispatch:
   push:
     tags: ['v*.*.*']
   pull_request:
@@ -11,7 +12,15 @@ on:
       - package.json
       - package-lock.json
       - gh-pr-overview
+      - change-overview.mjs
+      - test/platforms.test.mjs
       - scripts/build-extension.mjs
+      - scripts/grammars.mjs
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - languages.txt
+      - "rust/**"
       - 'src/**'
       - test/change-overview.test.mjs
 
@@ -22,21 +31,30 @@ jobs:
   build:
     name: Build and test (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: ubuntu-latest
             platform: linux-amd64
+            target: x86_64-unknown-linux-gnu
           - runner: ubuntu-24.04-arm
             platform: linux-arm64
+            target: aarch64-unknown-linux-gnu
           - runner: macos-15-intel
             platform: darwin-amd64
+            target: x86_64-apple-darwin
           - runner: macos-15
             platform: darwin-arm64
+            target: aarch64-apple-darwin
           - runner: windows-latest
             platform: windows-amd64.exe
+            target: x86_64-pc-windows-msvc
           - runner: windows-11-arm
             platform: windows-arm64.exe
+            target: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v6
         with:
@@ -44,15 +62,29 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 26
+          architecture: ${{ startsWith(matrix.target, 'aarch64-') && 'arm64' || 'x64' }}
           cache: npm
+      - run: rustup target add ${{ matrix.target }}
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build:extension
+      - run: cargo test --release --locked
+      - name: Verify native target and local extension selection
+        run: node --test test/platforms.test.mjs
+        env:
+          PR_OVERVIEW_EXPECTED_ASSET: gh-pr-overview-${{ matrix.platform }}
       - name: Smoke-test the release binary
         env:
           PR_OVERVIEW_EXTENSION_BINARY: ${{ github.workspace }}/dist/gh-pr-overview-${{ matrix.platform }}
         run: node --test --test-name-pattern="^runs the prebuilt extension" test/change-overview.test.mjs
+      - name: Compare Rust and JavaScript reports with every grammar
+        if: matrix.platform == 'linux-amd64'
+        shell: bash
+        run: |
+          node -e 'console.log(Object.keys(require("tree-sitter-wasm/manifest.json")).join("\n"))' > "$RUNNER_TEMP/all.txt"
+          PR_OVERVIEW_LANGUAGES="$RUNNER_TEMP/all.txt" cargo build --locked --release
+          PR_OVERVIEW_PARITY_BINARY="$PWD/target/$CARGO_BUILD_TARGET/release/gh-pr-overview" npm test
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         with:
           name: gh-pr-overview-${{ matrix.platform }}
           path: dist/gh-pr-overview-${{ matrix.platform }}
@@ -75,4 +107,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/gh-pr-overview-*
+        shell: bash
+        run: |
+          assets=(dist/gh-pr-overview-{linux,darwin}-{amd64,arm64} dist/gh-pr-overview-windows-{amd64,arm64}.exe)
+          for asset in "${assets[@]}"; do
+            test -s "$asset" || { echo "Missing or empty release asset $asset" >&2; exit 1; }
+          done
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${assets[@]}"
