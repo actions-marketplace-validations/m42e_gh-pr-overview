@@ -43,8 +43,7 @@ workflow needs no write permissions or PR comments.
 
 Once a release with prebuilt binaries is published, install it with the
 GitHub CLI and Git. The Rust executable includes the selected Tree-sitter
-grammars and the HTML viewer. Only the optional `--plugin` mode needs Node.js
-22 or newer.
+grammars and the HTML viewer. The prebuilt extension runs without Node.js.
 
 ```sh
 gh extension install m42e/gh-pr-overview
@@ -96,10 +95,6 @@ The action reads the base and head commits from the pull request event.
 Full history lets Git find their merge base. The action sets up Node.js 24
 and installs its own dependencies. For a fixed version, replace `main`
 with a reviewed commit SHA.
-
-## File plugins
-
-[Use or write a file plugin](./docs/plugins.md) to track additional file types with `--plugin`.
 
 ## Development
 

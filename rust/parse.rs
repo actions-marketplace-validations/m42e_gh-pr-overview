@@ -9,7 +9,6 @@ mod functions;
 pub struct Grammar {
     pub name: &'static str,
     pub kind: &'static str,
-    pub path: &'static str,
     pub bytes: &'static [u8],
     pub query: &'static str,
 }

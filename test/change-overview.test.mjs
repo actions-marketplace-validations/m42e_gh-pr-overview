@@ -8,7 +8,7 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createOverview, findChanges as jsFindChanges, findLocalChanges, renderHtmlOverview, renderOverview } from "../change-overview.mjs";
+import { findChanges as jsFindChanges, findLocalChanges, renderHtmlOverview, renderOverview } from "../change-overview.mjs";
 
 // Full-catalog parity runs reuse the same Git fixtures for both implementations.
 const parityBinary = process.env.PR_OVERVIEW_PARITY_BINARY;
@@ -311,76 +311,19 @@ test("orders configuration and workflow entries by patch position when entries a
   assert.ok(workflowNames.indexOf("jobs.publish-preview.concurrency") < workflowNames.indexOf("jobs.publish-preview.timeout-minutes"));
 });
 
-test("selects a plugin by path, grammar, and Git action and presents its entries in both reports", async (t) => {
-  const { root, write, commit } = repository(t);
-  const manifest = (title) => `${JSON.stringify({ title }, null, 2)}\n`;
-  write("release/manifest.json", manifest("v1"));
-  write("other/manifest.json", manifest("v1"));
-  const base = commit();
-  write("release/manifest.json", manifest("v2 <candidate> & notes"));
-  write("other/manifest.json", manifest("v2"));
-  write("release/added.json", manifest("new"));
-  const head = commit();
-
-  const overview = createOverview({ plugins: [{
-    id: "releaseEntries",
-    label: "Release entries",
-    matches: ({ path, grammar, kind }) => path.startsWith("release/") && grammar === "json" && kind === "Modified",
-    collect: ({ source, grammar, parse }) => parse(source, grammar, (root) => {
-      const property = root.firstNamedChild.firstNamedChild;
-      const line = property.startPosition.row + 1;
-      return new Map([["title", [{ name: "Release.title", text: property.text, line, lastLine: line }]]]);
-    }),
-    describeFile: ({ source }) => source === undefined ? undefined : JSON.parse(source).title,
-    scopeEnd: (name) => name.lastIndexOf(".") + 1,
-  }] });
-  const files = await overview.findChanges(base, head, root);
-  const byPath = new Map(files.map((file) => [file.after.path, file]));
-  const release = byPath.get("release/manifest.json");
-  assert.deepEqual(release.configEntries, []);
-  assert.deepEqual(release.releaseEntries.map(({ diff, ...entry }) => entry), [
-    { name: "Release.title", kind: "Modified", before: 2, after: 2 },
-  ]);
-  assert.match(release.releaseEntries[0].diff.text, /^\+  "title": "v2 <candidate> & notes"$/m);
-  for (const path of ["other/manifest.json", "release/added.json"]) {
-    const file = byPath.get(path);
-    assert.deepEqual(file.releaseEntries, []);
-    assert.deepEqual(file.configEntries.map(({ name }) => name), ["title"]);
-  }
-
-  const markdown = overview.renderOverview(files);
-  assert.match(markdown, /Release entries: \*\*\+0 ~1 −0\*\*/);
-  assert.match(markdown, /<code>Release\.title<\/code>/);
-  const html = overview.renderHtmlOverview(files);
-  assert.match(html, /<span class="scope">Release\.<\/span>title/);
-  for (const report of [markdown, html]) {
-    assert.match(report, /<small><code>v2 &#60;candidate&#62; &#38; notes<\/code><\/small>/);
-    assert.doesNotMatch(report, /<candidate>/);
-  }
-});
-
-test("selects different plugins for each path of a local rename", async (t) => {
+test("selects the built-in analyzer separately for each side of a rename", async (t) => {
   const { root, git, write, commit } = repository(t);
-  const manifest = (title) => `${JSON.stringify({ title, description: "unchanged context ".repeat(12) }, null, 2)}\n`;
-  write("legacy.overview-fixture", manifest("old"));
+  const yaml = (value) => `# ${"unchanged context ".repeat(12)}\ntitle: ${value}\n`;
+  write("settings.yml", yaml("old"));
   commit();
-  git("mv", "legacy.overview-fixture", "settings.json");
-  write("settings.json", manifest("new"));
+  mkdirSync(join(root, ".github/workflows"), { recursive: true });
+  git("mv", "settings.yml", ".github/workflows/job.yml");
+  write(".github/workflows/job.yml", yaml("new"));
 
-  const overview = createOverview({ plugins: [{
-    id: "legacyEntries",
-    label: "Legacy entries",
-    matches: ({ path, kind }) => path.endsWith(".overview-fixture") && kind === "Renamed",
-    collect: ({ source }) => new Map([["title", [{
-      name: "Legacy title", text: source.split("\n")[1], line: 2, lastLine: 2,
-    }]]]),
-  }] });
-  const [file] = await overview.findLocalChanges("all", root);
+  const [file] = await findLocalChanges("all", root);
   assert.equal(file.kind, "Renamed");
-  assert.deepEqual(file.legacyEntries.map(({ name, kind, before, after }) => [name, kind, before, after]),
-    [["Legacy title", "Removed", 2, undefined]]);
-  assert.deepEqual(file.configEntries.map(({ name, kind, before, after }) => [name, kind, before, after]),
-    [["title", "Added", undefined, 2]]);
+  assert.deepEqual(file.configEntries.map(({ name, kind }) => [name, kind]), [["title", "Removed"]]);
+  assert.deepEqual(file.workflowEntries.map(({ name, kind }) => [name, kind]), [["title", "Added"]]);
 });
 
 test("compares staged, unstaged, and untracked changes without writing to the repository", async (t) => {
@@ -1256,51 +1199,22 @@ test("keeps the tree intact when truncating at GitHub's summary byte limit", () 
   assert.ok(Buffer.byteLength(summary) <= 1024 * 1024);
 });
 
-test("both CLIs load named hooks from an installed package in invocation order", (t) => {
-  const { root, write, commit } = repository(t);
-  write(".gitignore", "node_modules/\n");
-  commit();
-  write("todo.tasks", "build: done\n");
-  write("node_modules/@example/tasks/package.json", JSON.stringify({ exports: "./index.mjs" }));
-  write("node_modules/@example/tasks/index.mjs", `
-    export const id = "tasks";
-    export const label = "Tasks";
-    export const matches = ({ path }) => path.endsWith(".tasks");
-    export const collect = ({ source }) => new Map([
-      ["build", [{ name: "Build task", text: source, line: 1, lastLine: 1 }]]
-    ]);
-  `);
-  write("node_modules/fallback.cjs", `
-    module.exports = { id: "fallback", label: "Fallback", matches: () => true,
-      collect() { throw new Error("Wrong plugin selected"); } };
-  `);
-  const run = (script, ...args) => execFileSync(process.execPath, [
-    fileURLToPath(new URL("../" + script, import.meta.url)), "--local",
-    "--plugin", "@example/tasks", "--plugin", "./node_modules/fallback.cjs", ...args,
-  ], { cwd: root, encoding: "utf8", env: { ...process.env, INIT_CWD: root, GITHUB_STEP_SUMMARY: "" } });
-  assert.match(run("change-overview.mjs"), /Build task/);
-  run("gh-pr-overview", "report.html");
-  assert.match(readFileSync(join(root, "report.html"), "utf8"), /Build task/);
+test("the JavaScript CLIs reject external analyzers", () => {
+  for (const script of ["change-overview.mjs", "preview.mjs"]) {
+    const path = fileURLToPath(new URL("../" + script, import.meta.url));
+    const result = spawnSync(process.execPath, [path, "--plugin", "example"], { encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Unknown option.*--plugin/);
+  }
 });
 
-test("runs the prebuilt extension with bundled grammars, HTML, and an external plugin", {
+test("runs the prebuilt extension with bundled grammars and HTML", {
   skip: !process.env.PR_OVERVIEW_EXTENSION_BINARY,
 }, (t) => {
   const { root, write } = repository(t);
   write("job.js", "function releaseJob() { return 1; }\n");
   write("job.yml", "releaseYaml: true\n");
   write("job.go", "package main\nfunc releaseGo() {}\n");
-  write("custom.tasks", "release: done\n");
-  write("node_modules/release-test-plugin/package.json", JSON.stringify({ exports: "./plugin.mjs" }));
-  write("node_modules/release-test-plugin/plugin.mjs", `
-    export const id = "tasks";
-    export const label = "Tasks";
-    export const matches = ({ path }) => path.endsWith(".tasks");
-    export const collect = ({ source }) => new Map([
-      ["release", [{ name: "Release task", text: source, line: 1, lastLine: 1 }]]
-    ]);
-  `);
-  write(".gitignore", "node_modules/\n");
   // Keep the runner's own step summary outside this fixture.
   const env = { ...process.env };
   delete env.GITHUB_STEP_SUMMARY;
@@ -1314,15 +1228,18 @@ test("runs the prebuilt extension with bundled grammars, HTML, and an external p
   const sizes = selected.map(([size]) => Number(size));
   assert.deepEqual(sizes, [...sizes].sort((a, b) => b - a));
   const entries = { javascript: "releaseJob", yaml: "releaseYaml", go: "releaseGo" };
-  for (const flags of [[], ["--plugin", "release-test-plugin"]]) {
-    assert.equal(run("--local", ...flags, report), report);
-    const html = readFileSync(report, "utf8");
-    assert.match(html, /^<!doctype html>/i);
-    for (const [grammar, entry] of Object.entries(entries)) {
-      assert.equal(html.includes(`>${entry}<`), names.has(grammar), grammar);
-    }
-    assert.equal(html.includes(">Release task<"), flags.length > 0);
-    rmSync(report);
+  assert.equal(run("--local", report), report);
+  const html = readFileSync(report, "utf8");
+  assert.match(html, /^<!doctype html>/i);
+  for (const [grammar, entry] of Object.entries(entries)) {
+    assert.equal(html.includes(`>${entry}<`), names.has(grammar), grammar);
+  }
+  rmSync(report);
+  assert.doesNotMatch(run("--help"), /--plugin/);
+  for (const args of [["--plugin", "example"], ["--plugin=example"]]) {
+    const result = spawnSync(process.env.PR_OVERVIEW_EXTENSION_BINARY, args, { cwd: root, encoding: "utf8", env });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Unknown option: --plugin/);
   }
   const summary = run("--summary", "--local");
   assert.match(summary, /Uncommitted changes overview/);

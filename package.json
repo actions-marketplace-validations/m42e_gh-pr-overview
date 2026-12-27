@@ -1,6 +1,6 @@
 {
   "name": "gh-pr-overview",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -12,7 +12,6 @@
     "change-overview.mjs",
     "preview.mjs",
     "src",
-    "docs/plugins.md",
     "docs/overview-example-dark.png",
     "docs/overview-example.png"
   ],

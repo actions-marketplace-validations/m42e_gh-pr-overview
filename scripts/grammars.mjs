@@ -47,32 +47,17 @@ function asset(name) {
 if (process.argv[2] === "build") {
   const out = process.argv[3];
   const rows = [];
-  // Only explicit --plugin invocations need the Node compatibility files.
-  const files = {};
-  const add = (path) => {
-    files[path] = readFileSync(path).toString("base64");
-  };
-  for (const path of [
-    "LICENSE",
-    "change-overview.mjs",
-    ...readdirSync("src", { recursive: true })
-      .filter((p) => /\.(html|mjs)$/.test(p))
-      .map((p) => "src/" + p),
-  ])
-    add(path);
+  const notices = ["LICENSE"];
   for (const pkg of Object.keys(require("../package.json").dependencies)) {
     const dir = "node_modules/" + pkg;
-    add(dir + "/package.json");
-    for (const f of readdirSync(dir))
-      if (/^(license|notice|copying)/i.test(f)) add(dir + "/" + f);
+    for (const file of readdirSync(dir)) {
+      if (/^(license|notice|copying)/i.test(file)) notices.push(dir + "/" + file);
+    }
   }
-  for (const ext of ["js", "wasm"])
-    add("node_modules/@vscode/tree-sitter-wasm/wasm/tree-sitter." + ext);
-  const manifest = Object.fromEntries([...selected].map(name => [name, tagQuerySource(name) ? ["tags"] : []]));
-  files["node_modules/tree-sitter-wasm/manifest.json"] = Buffer.from(
-    JSON.stringify(manifest),
-  ).toString("base64");
-  writeFileSync(join(out, "compat.gz"), gzipSync(JSON.stringify(files)));
+  writeFileSync(
+    join(out, "licenses.txt"),
+    notices.sort().map((file) => file + "\n" + readFileSync(file, "utf8") + "\n").join(""),
+  );
   const { types, fileType } = await import("../src/report/file-types.mjs");
   writeFileSync(
     join(out, "catalog.json"),
@@ -91,24 +76,9 @@ if (process.argv[2] === "build") {
   );
   for (const name of selected) {
     const { kind, query, wasm } = asset(name);
-    const path = grammarAsset(name)
-      .slice(process.cwd().length + 1)
-      .replaceAll("\\", "/");
-    if (!path.startsWith("node_modules/") || path.includes(".."))
-      throw Error("Invalid asset path: " + path);
     writeFileSync(join(out, name + ".gz"), wasm);
     rows.push(
-      "Grammar { path: " +
-        JSON.stringify(path) +
-        ", name: " +
-        JSON.stringify(name) +
-        ", kind: " +
-        JSON.stringify(kind) +
-        ", query: " +
-        JSON.stringify(query) +
-        ', bytes: include_bytes!("' +
-        name +
-        '.gz") }',
+      `Grammar { name: "${name}", kind: "${kind}", query: ${JSON.stringify(query)}, bytes: include_bytes!("${name}.gz") }`,
     );
   }
   writeFileSync(join(out, "grammars.rs"), "&[\n" + rows.join(",\n") + "\n]");

@@ -1,3 +1,4 @@
+import { analyzers } from "../parsing/analyzers.mjs";
 import { isUtf8 } from "node:buffer";
 import { compareEntries, createEntryParser } from "../parsing/entry-parser.mjs";
 import { grammarForPath } from "../parsing/grammar-catalog.mjs";
@@ -94,9 +95,9 @@ function fullFunctionPreview(definitions, side, hunks, highlights) {
   };
 }
 
-function changedEntries(before, after, hunks, plugin) {
-  const entries = compareEntries(before, after, plugin.includeFullSource);
-  if (plugin.orderByPatch) {
+function changedEntries(before, after, hunks, analyzer) {
+  const entries = compareEntries(before, after, analyzer.includeFullSource);
+  if (analyzer.orderByPatch) {
     const order = new Map();
     let position = 0;
     for (const hunk of hunks) {
@@ -125,7 +126,7 @@ function changedEntries(before, after, hunks, plugin) {
     const owns = claimed.has(entry)
       ? (change) => owners.get(change)?.includes(entry)
       : contains;
-    const highlights = plugin.highlightDescendants ? contains : owns;
+    const highlights = analyzer.highlightDescendants ? contains : owns;
     const relatedHunks = entryHunks(hunks, beforeRanges, afterRanges);
     const diff = diffPreview(relatedHunks, owns, highlights);
     if (diff && fullSource?.every(Boolean)) {
@@ -135,27 +136,17 @@ function changedEntries(before, after, hunks, plugin) {
   }).filter(({ diff }) => diff && diff.added + diff.removed);
 }
 
-async function analyzeFile(file, parser, registry, repo, base, head) {
+async function analyzeFile(file, parser, repo, base, head) {
   const snapshots = ["before", "after"].map((side) => {
     const version = file[side];
     if (!version) return null;
-    const context = { side, kind: file.kind, path: version.path, grammar: grammarForPath(version.path) };
-    return { version, context, plugin: registry.select(context) };
+    const context = { side, path: version.path, grammar: grammarForPath(version.path) };
+    return { version, context, analyzer: analyzers.findLast((item) => item.matches(context)) };
   });
   const [previous, current] = snapshots;
   const primary = current ?? previous;
-  const groups = Object.fromEntries(registry.plugins.map(({ id }) => [id, []]));
-  const finish = async (note, diff) => {
-    const result = { ...file, ...groups, ...(note !== undefined && { note }), diff };
-    const description = await primary.plugin?.describeFile?.({
-      ...primary.context, source: primary.source, file: result, parse: parser.parse,
-    });
-    if (description === undefined) return result;
-    if (typeof description !== "string") {
-      throw new TypeError(`Overview plugin ${primary.plugin.id} must describe files with plain text.`);
-    }
-    return { ...result, description };
-  };
+  const groups = Object.fromEntries(analyzers.map(({ id }) => [id, []]));
+  const finish = (note, diff) => ({ ...file, ...groups, ...(note !== undefined && { note }), diff });
   if (file.before?.blob === file.after?.blob) {
     return finish(file.kind === "Renamed" ? "Moved without content changes." : "Only file metadata changed.");
   }
@@ -181,55 +172,55 @@ async function analyzeFile(file, parser, registry, repo, base, head) {
     "--no-color", "--no-relative", "--no-ext-diff", "--no-textconv", ...diffArgs,
   ).toString("utf8"));
   const diff = diffPreview(hunks);
-  if (snapshots.some((snapshot) => snapshot && !snapshot.plugin)) {
+  if (snapshots.some((snapshot) => snapshot && !snapshot.analyzer)) {
     return finish("No structure parser for this file type.", diff);
   }
   for (const snapshot of snapshots) {
     if (!snapshot) continue;
-    const { context, plugin, source } = snapshot;
-    const parsed = await plugin.collect({ ...context, source, parse: parser.parse });
+    const { context, analyzer, source } = snapshot;
+    const parsed = await analyzer.collect({ ...context, source, parse: parser.parse });
     if (parsed === null) return finish(`Syntax errors in the ${context.side} revision.`, diff);
     if (parsed instanceof Map) {
       snapshot.entries = parsed;
     } else if (typeof parsed?.note === "string" && parsed.note.trim()) {
       snapshot.note = parsed.note;
     } else {
-      throw new TypeError(`Overview plugin ${plugin.id} must return an entry map, a file note, or null.`);
+      throw new TypeError(`Overview analyzer ${analyzer.id} must return an entry map, a file note, or null.`);
     }
   }
 
-  const trackers = registry.plugins.filter((plugin) =>
-    snapshots.some((snapshot) => snapshot?.plugin === plugin && snapshot.entries),
+  const trackers = analyzers.filter((analyzer) =>
+    snapshots.some((snapshot) => snapshot?.analyzer === analyzer && snapshot.entries),
   );
   if (!trackers.length) return finish(primary.note, diff);
   const empty = new Map();
-  for (const plugin of trackers) {
+  for (const analyzer of trackers) {
     const [beforeEntries, afterEntries] = snapshots.map((snapshot) =>
-      snapshot?.plugin === plugin ? snapshot.entries ?? empty : empty,
+      snapshot?.analyzer === analyzer ? snapshot.entries ?? empty : empty,
     );
-    groups[plugin.id] = changedEntries(beforeEntries, afterEntries, hunks, plugin);
+    groups[analyzer.id] = changedEntries(beforeEntries, afterEntries, hunks, analyzer);
   }
   const note = trackers.some(({ id }) => groups[id].length)
     ? undefined
-    : trackers.at(-1).emptyNote ?? "No tracked entry changes detected.";
+    : trackers.at(-1).emptyNote;
   return finish(note, diff);
 }
 
-export async function findCommittedChanges(base, head, cwd, registry, env) {
+export async function findCommittedChanges(base, head, cwd = process.cwd(), { env } = {}) {
   if (!fullSha.test(base) || !fullSha.test(head)) {
     throw new Error("BASE_SHA and HEAD_SHA must be full Git commit hashes.");
   }
   const repo = { cwd, env };
   const mergeBase = git(repo, "merge-base", base, head).toString("ascii").trim();
-  return analyzeChanges(repo, mergeBase, head, registry);
+  return analyzeChanges(repo, mergeBase, head);
 }
 
-export async function analyzeChanges(repo, base, head, registry) {
+export async function analyzeChanges(repo, base, head) {
   const files = changedFiles(base, head, repo);
   const parser = await createEntryParser();
   try {
     const changes = [];
-    for (const file of files) changes.push(await analyzeFile(file, parser, registry, repo, base, head));
+    for (const file of files) changes.push(await analyzeFile(file, parser, repo, base, head));
     return changes;
   } finally {
     parser.delete();

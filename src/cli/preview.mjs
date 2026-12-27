@@ -8,7 +8,6 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path
 import { parseArgs } from "node:util";
 import { renderPreviewPage } from "../report/preview.mjs";
 import { localScopeHelp, localScopeOptions, selectedLocalScope } from "./local-options.mjs";
-import { loadOverview, pluginOptions } from "./plugins.mjs";
 import { isUrl, localTarget, pullRequestTarget, revisionTarget } from "./preview-targets.mjs";
 
 const usage = `Usage: gh pr-overview <pull-request-url> [output.html]
@@ -27,7 +26,6 @@ changes, use one of the flags below.
 By default, the report is saved in a private temporary directory and its path is printed.
   --open                     Open on the desktop, or start a loopback preview in VS Code or SSH
   --serve                    Serve the report on loopback until Ctrl+C, without opening a browser
-  --plugin <package-or-path>  Load a trusted file plugin (repeatable)
 
 Compare local changes in the current Git working tree:
 ${localScopeHelp}`;
@@ -128,7 +126,6 @@ async function main(cwd, overwrite) {
       open: { type: "boolean" },
       serve: { type: "boolean" },
       ...localScopeOptions,
-      ...pluginOptions,
     },
   });
   if (values.help) {
@@ -151,8 +148,7 @@ async function main(cwd, overwrite) {
     if (!overwrite && existsSync(output)) throw new Error(`The output file already exists: ${output}. Choose a different output path.`);
   }
 
-  const overview = await loadOverview(cwd, values.plugin);
-  const { title, report } = await target.render(overview);
+  const { title, report } = await target.render();
   const html = renderPreviewPage({ title, page: target.page, report });
   if (output === undefined) output = writeTemporaryReport(target.defaultName, html);
   else writeReport(output, html, overwrite);

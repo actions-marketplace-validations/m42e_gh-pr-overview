@@ -8,10 +8,11 @@ fn main() {
     println!("cargo:rerun-if-env-changed=PR_OVERVIEW_LANGUAGES");
     for path in [
         "scripts/grammars.mjs",
-        "src",
+        "src/parsing/grammar-catalog.mjs",
+        "src/report/file-types.mjs",
+        "src/report/preview.html",
+        "package.json",
         "package-lock.json",
-        "gh-pr-overview",
-        "change-overview.mjs",
         "LICENSE",
     ] {
         println!("cargo:rerun-if-changed={path}");

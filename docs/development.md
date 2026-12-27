@@ -46,8 +46,6 @@ PR_OVERVIEW_LANGUAGES=/tmp/overview-languages.txt cargo build --release --locked
 
 The JavaScript source launcher, npm API and composite GitHub Action keep using
 their npm dependencies. They are independent of the Rust build selection.
-Explicit `--plugin` calls in the binary use Node.js 22+ and extract the
-selected grammars and compatibility code into a temporary directory.
 
 ## JavaScript development
 
@@ -246,7 +244,7 @@ Pass `--entry 'path/to/file · entryName'` to select an entry or
 - [build.rs](../build.rs) invokes [the grammar packer](../scripts/grammars.mjs) to embed selected assets and the shared viewer.
 - [src/cli](../src/cli) handles command arguments, PR URLs, and report output.
 - [src/analysis](../src/analysis) reads Git revisions and working-tree snapshots and attributes changes to tracked entries.
-- [src/parsing](../src/parsing) loads Tree-sitter grammars and registers file plugins.
+- [src/parsing](../src/parsing) loads Tree-sitter grammars and selects the built-in analyzers.
 - [src/report](../src/report) renders Markdown summaries and standalone HTML previews.
 
 ## Build and release the GitHub CLI extension
@@ -263,7 +261,7 @@ The build copies the Rust executable for the current platform to `dist/`.
 To compare HTML against the JavaScript fixtures with all languages selected,
 run `PR_OVERVIEW_PARITY_BINARY="$PWD/target/release/gh-pr-overview" npm test`.
 The release workflow also tests the packaged binary with the saved language
-selection, including the Node.js plugin path.
+selection.
 
 ### Platform selection
 

@@ -3,8 +3,6 @@ mod git;
 mod parse;
 mod report;
 use anyhow::{Context, Result, bail, ensure};
-use base64::{Engine, engine::general_purpose::STANDARD};
-use flate2::read::GzDecoder;
 use std::{
     env, fs,
     io::{BufRead, BufReader, Read, Write},
@@ -26,7 +24,6 @@ Default: show uncommitted changes. A commit compares with its first parent.
   --open        Open report or serve a link over SSH
   --serve       Serve report over loopback until interrupted
   --summary     Markdown for GitHub Actions (BASE_SHA, HEAD_SHA)
-  --plugin PATH Load a trusted JavaScript plugin (requires Node.js 22+)
   --languages   List embedded grammars by compressed size
   --version     Print version and Rust build target
   --licenses    Print bundled grammar package notices";
@@ -41,49 +38,6 @@ fn private_dir(prefix: &str) -> std::io::Result<tempfile::TempDir> {
     builder.prefix(prefix).tempdir()
 }
 
-fn compat_files() -> Result<std::collections::BTreeMap<String, String>> {
-    Ok(serde_json::from_reader(GzDecoder::new(
-        &include_bytes!(concat!(env!("OUT_DIR"), "/compat.gz"))[..],
-    ))?)
-}
-fn plugins(args: &[String], summary: bool) -> Result<()> {
-    let tmp = private_dir("pr-overview-plugins-")?;
-    let write = |path: &str, b: &[u8]| -> Result<()> {
-        let path = tmp.path().join(path);
-        fs::create_dir_all(path.parent().unwrap())?;
-        fs::write(path, b)?;
-        Ok(())
-    };
-    for (path, b) in compat_files()? {
-        write(&path, &STANDARD.decode(b)?)?;
-    }
-    for g in parse::GRAMMARS {
-        let mut buf = vec![];
-        GzDecoder::new(g.bytes).read_to_end(&mut buf)?;
-        write(g.path, &buf)?;
-        if !g.query.is_empty() {
-            write(
-                &format!("node_modules/tree-sitter-wasm/out/{}/tags.scm", g.name),
-                g.query.as_bytes(),
-            )?;
-        }
-    }
-    let entry = if summary {
-        "change-overview.mjs"
-    } else {
-        "preview.mjs"
-    };
-    if !summary {
-        write(entry,b"import {runPreview} from './src/cli/preview.mjs'; await runPreview({overwrite:true});")?;
-    }
-    let status = Command::new("node")
-        .arg(tmp.path().join(entry))
-        .args(args.iter().filter(|a| *a != "--summary"))
-        .status()
-        .context("--plugin requires Node.js 22 or newer")?;
-    ensure!(status.success(), "Plugin command failed");
-    Ok(())
-}
 fn serve(html: &str, open: bool) -> Result<()> {
     let server = TcpListener::bind("127.0.0.1:0")?;
     let mut token = [0; 16];
@@ -169,13 +123,10 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             "--licenses" => {
-                for (path, b) in compat_files()? {
-                    if path.to_lowercase().contains("license")
-                        || path.to_lowercase().contains("notice")
-                    {
-                        println!("{path}\n{}", String::from_utf8_lossy(&STANDARD.decode(b)?))
-                    }
-                }
+                print!(
+                    "{}",
+                    include_str!(concat!(env!("OUT_DIR"), "/licenses.txt"))
+                );
                 return Ok(());
             }
             "--open" => open = true,
@@ -189,20 +140,9 @@ fn main() -> Result<()> {
                 pos.extend(iter.map(String::as_str));
                 break;
             }
-            "--plugin" => {
-                iter.next().context("--plugin requires a path")?;
-            }
-            s if s.starts_with("--plugin=") => {}
             s if s.starts_with('-') => bail!("Unknown option: {s}"),
             s => pos.push(s),
         }
-    }
-    if args
-        .iter()
-        .take_while(|a| *a != "--")
-        .any(|a| a == "--plugin" || a.starts_with("--plugin="))
-    {
-        return plugins(&args, summary);
     }
     ensure!(
         !(open && serve_link),

@@ -1,3 +1,4 @@
+import { findChanges, findLocalChanges, renderHtmlOverview } from "../overview.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,7 +30,7 @@ export function pullRequestTarget(input) {
   return {
     page: "PR change overview",
     defaultName: `${owner.toLowerCase()}-${repo.toLowerCase()}-pr-${prNumber}.html`,
-    async render({ findChanges, renderHtmlOverview }) {
+    async render() {
       const env = { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" };
       // The temporary repository must not inherit the caller's worktree or object store.
       for (const name of run("git", ["rev-parse", "--local-env-vars"], { env }).trim().split("\n")) {
@@ -120,7 +121,7 @@ export function revisionTarget(input, cwd) {
   return {
     page: "Commit change overview",
     defaultName: `${slug}-${range ? `${short(base)}-${short(head)}` : short(head)}.html`,
-    async render({ findChanges, renderHtmlOverview }) {
+    async render() {
       const files = await findChanges(base, head, cwd);
       return { title: `${name} — ${label}`, report: renderHtmlOverview(files) };
     },
@@ -142,7 +143,7 @@ export function localTarget(scope, cwd) {
   return {
     page: "Local change overview",
     defaultName: `${slug}-${scope === "all" ? "local" : scope}-changes.html`,
-    async render({ findLocalChanges, renderHtmlOverview }) {
+    async render() {
       const files = await findLocalChanges(scope, cwd);
       return {
         title: `${name}${ref ? ` (${ref})` : ""} — ${localScopes[scope].label}`,
