@@ -2,6 +2,55 @@
 
 ## Run locally
 
+To run the Rust extension, install a current stable Rust toolchain, a C compiler,
+Node.js 22 or newer, npm and Git. Node prepares the grammar assets at build time.
+PR URLs also require an authenticated GitHub CLI.
+
+```sh
+npm ci --ignore-scripts
+cargo build --release --locked
+./target/release/gh-pr-overview --local
+./target/release/gh-pr-overview --languages
+```
+
+The binary accepts the same preview targets as the JavaScript launcher.
+Use `--summary` for Markdown and `--summary --staged` for a local summary.
+For committed summaries set `BASE_SHA` and `HEAD_SHA` to full commit IDs.
+If set, `GITHUB_STEP_SUMMARY` receives the output.
+
+## Choose Tree-sitter languages
+
+Run `npm run languages` and open the printed loopback URL. The picker starts
+with the saved [languages.txt](../languages.txt) selection. It orders grammars
+by their gzipped WASM and query bytes, largest first. The total excludes the
+Rust code, Wasmtime and executable alignment.
+
+| Preset | Included grammars |
+| --- | --- |
+| All | All 105, including 68 that check syntax without tracking entries |
+| Tracked only | The core 11 plus 26 grammars with function or method queries |
+| Core 11 | Bash, C++, JavaScript, Python, Rust, TSX, TypeScript, JSON, YAML, TOML and Markdown |
+| None | File diffs only |
+
+Choose a preset, adjust individual checkboxes, and click **Save selection**.
+Stop the picker with Ctrl+C and run `npm run build:extension`. The selection
+applies at build time. Files in omitted languages still have file-level diffs.
+Commit `languages.txt` to apply the selection to future release builds.
+
+For a one-off build, use a separate text file with one grammar ID per line.
+
+```sh
+printf 'rust\npython\n' > /tmp/overview-languages.txt
+PR_OVERVIEW_LANGUAGES=/tmp/overview-languages.txt cargo build --release --locked
+```
+
+The JavaScript source launcher, npm API and composite GitHub Action keep using
+their npm dependencies. They are independent of the Rust build selection.
+Explicit `--plugin` calls in the binary use Node.js 22+ and extract the
+selected grammars and compatibility code into a temporary directory.
+
+## JavaScript development
+
 ### HTML preview from a PR URL
 
 Install dependencies from this directory with Node.js 22 or newer, npm, Git,
@@ -10,6 +59,12 @@ and the GitHub CLI:
 ```sh
 npm ci --ignore-scripts --legacy-peer-deps
 ```
+
+To use the Rust binary through a local checkout, run `npm run build:extension`.
+The checkout launcher looks for the matching binary in `dist/` on each invocation,
+then falls back to the JavaScript implementation if that file is absent.
+Rebuild after editing the Rust code or language selection. A plain `cargo build`
+writes to `target/` and does not update `dist/`.
 
 To install the local `gh` extension, run `gh extension install .` from a
 checkout named `gh-pr-overview`. On Linux, if your checkout has a
@@ -187,6 +242,8 @@ Pass `--entry 'path/to/file · entryName'` to select an entry or
 
 ## Source layout
 
+- [rust](../rust) contains the Rust CLI, Git snapshots, parsing, diff attribution and reports.
+- [build.rs](../build.rs) invokes [the grammar packer](../scripts/grammars.mjs) to embed selected assets and the shared viewer.
 - [src/cli](../src/cli) handles command arguments, PR URLs, and report output.
 - [src/analysis](../src/analysis) reads Git revisions and working-tree snapshots and attributes changes to tracked entries.
 - [src/parsing](../src/parsing) loads Tree-sitter grammars and registers file plugins.
@@ -194,17 +251,43 @@ Pass `--entry 'path/to/file · entryName'` to select an entry or
 
 ## Build and release the GitHub CLI extension
 
-With Node.js 26.11 or newer from the Node.js 26 release line and the
-dependencies installed, run:
+With the [build dependencies](#run-locally) installed, run:
 
 ```sh
 npm run build:extension
+cargo test --release --locked
+npm test
 ```
 
-The build writes a standalone executable for the current platform and
-architecture to `dist/`. It embeds Node.js, the Tree-sitter grammars, and the
-HTML template. The executable still uses Git and the GitHub CLI from your
-environment. On macOS, the build uses `codesign` for ad-hoc signing.
+The build copies the Rust executable for the current platform to `dist/`.
+To compare HTML against the JavaScript fixtures with all languages selected,
+run `PR_OVERVIEW_PARITY_BINARY="$PWD/target/release/gh-pr-overview" npm test`.
+The release workflow also tests the packaged binary with the saved language
+selection, including the Node.js plugin path.
+
+### Platform selection
+
+The checkout launcher uses the OS and architecture of the running Node.js
+process. For published installations, GitHub CLI selects the release file
+using its own OS and architecture. The installed binary runs directly.
+Use `gh pr-overview --version` to inspect its Rust target.
+
+| System | Architecture | Rust target | Release filename |
+| --- | --- | --- | --- |
+| Linux | x64 | `x86_64-unknown-linux-gnu` | `gh-pr-overview-linux-amd64` |
+| Linux | ARM64 | `aarch64-unknown-linux-gnu` | `gh-pr-overview-linux-arm64` |
+| macOS | Intel | `x86_64-apple-darwin` | `gh-pr-overview-darwin-amd64` |
+| macOS | Apple silicon | `aarch64-apple-darwin` | `gh-pr-overview-darwin-arm64` |
+| Windows | x64 | `x86_64-pc-windows-msvc` | `gh-pr-overview-windows-amd64.exe` |
+| Windows | ARM64 | `aarch64-pc-windows-msvc` | `gh-pr-overview-windows-arm64.exe` |
+
+For cross-compilation, set `CARGO_BUILD_TARGET` to one of the listed targets
+before running `npm run build:extension`. The target needs its Rust standard
+library, C compiler and linker. The build uses that target to name the asset.
+
+Run **Release GitHub CLI extension** manually in GitHub Actions to test all
+six native builds and download the artifacts without publishing a release.
+Each job checks that its target, release filename and local launcher agree.
 
 To publish a release, push a new `vMAJOR.MINOR.PATCH` tag pointing to the
 desired commit. The [release workflow](../.github/workflows/release-extension.yml)

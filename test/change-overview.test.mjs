@@ -8,7 +8,25 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createOverview, findChanges, findLocalChanges, renderHtmlOverview, renderOverview } from "../change-overview.mjs";
+import { createOverview, findChanges as jsFindChanges, findLocalChanges, renderHtmlOverview, renderOverview } from "../change-overview.mjs";
+
+// Full-catalog parity runs reuse the same Git fixtures for both implementations.
+const parityBinary = process.env.PR_OVERVIEW_PARITY_BINARY;
+async function findChanges(base, head, cwd) {
+  const files = await jsFindChanges(base, head, cwd);
+  if (parityBinary) {
+    const dir = mkdtempSync(join(tmpdir(), "rust-parity-"));
+    try {
+      const report = join(dir, "preview.html");
+      execFileSync(parityBinary, [base + ".." + head, report], { cwd });
+      const article = readFileSync(report, "utf8").split("<article>")[1].split("</article>")[0];
+      assert.equal(article, renderHtmlOverview(files));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  return files;
+}
 
 function repository(t) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "pr-change-overview-"));
@@ -844,7 +862,7 @@ function second() {
   assert.doesNotMatch(preview, />Diff<\/button>/);
 });
 
-const extension = fileURLToPath(new URL("../gh-pr-overview", import.meta.url));
+const extension = parityBinary ?? fileURLToPath(new URL("../gh-pr-overview", import.meta.url));
 const runner = fileURLToPath(new URL("../preview.mjs", import.meta.url));
 
 test("prints extension and standalone usage without a pull request", () => {
@@ -1114,7 +1132,7 @@ process.exitCode = Number(process.env.TEST_PREVIEW_OPEN_EXIT);
 });
 
 async function startLocalPreviewServer(t, root, args, env) {
-  const child = spawn(process.execPath, [runner, "--local", ...args], {
+  const child = spawn(parityBinary ?? process.execPath, [...(parityBinary ? [] : [runner]), "--local", ...args], {
     cwd: root, env: { ...env, INIT_CWD: root }, stdio: ["ignore", "pipe", "pipe"],
   });
   const finished = once(child, "close");
@@ -1288,10 +1306,20 @@ test("runs the prebuilt extension with bundled grammars, HTML, and an external p
   }).trim();
   assert.match(run("--help"), /Usage: gh pr-overview/);
   const report = join(root, "report.html");
-  assert.equal(run("--local", "--plugin", "release-test-plugin", report), report);
-  const html = readFileSync(report, "utf8");
-  assert.match(html, /^<!doctype html>/i);
-  for (const entry of ["releaseJob", "releaseYaml", "releaseGo", "Release task"]) {
-    assert.ok(html.includes(`>${entry}<`), `Missing tracked entry: ${entry}`);
+  const selected = run("--languages").split("\n").filter(Boolean).map(row => row.trim().split(/\s+/));
+  const names = new Set(selected.map(([, name]) => name));
+  const sizes = selected.map(([size]) => Number(size));
+  assert.deepEqual(sizes, [...sizes].sort((a, b) => b - a));
+  const entries = { javascript: "releaseJob", yaml: "releaseYaml", go: "releaseGo" };
+  for (const flags of [[], ["--plugin", "release-test-plugin"]]) {
+    assert.equal(run("--local", ...flags, report), report);
+    const html = readFileSync(report, "utf8");
+    assert.match(html, /^<!doctype html>/i);
+    for (const [grammar, entry] of Object.entries(entries)) {
+      assert.equal(html.includes(`>${entry}<`), names.has(grammar), grammar);
+    }
+    assert.equal(html.includes(">Release task<"), flags.length > 0);
+    rmSync(report);
   }
+  assert.match(run("--summary", "--local"), /Uncommitted changes overview/);
 });

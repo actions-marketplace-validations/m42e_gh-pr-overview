@@ -42,14 +42,18 @@ workflow needs no write permissions or PR comments.
 ## GitHub CLI extension
 
 Once a release with prebuilt binaries is published, install it with the
-GitHub CLI and Git. You don't need Node.js, npm, or a local clone.
+GitHub CLI and Git. The Rust executable includes the selected Tree-sitter
+grammars and the HTML viewer. Only the optional `--plugin` mode needs Node.js
+22 or newer.
 
 ```sh
 gh extension install m42e/gh-pr-overview
 ```
 
-Prebuilt binaries are provided for Linux, macOS, and Windows on x64 and ARM64.
-Use `gh extension upgrade pr-overview` to update. For older releases without
+GitHub CLI selects the release binary matching its OS and architecture on
+Linux (glibc), macOS and Windows, each on x64 and ARM64. Use
+`gh extension upgrade pr-overview` to update. With the Rust release installed,
+`gh pr-overview --version` prints the compiled target. For older releases without
 binaries or other platforms, see [the source installation](./docs/development.md#run-locally).
 
 Run `gh pr-overview https://github.com/OWNER/REPO/pull/123` for a pull request,
@@ -60,6 +64,10 @@ path to the generated HTML report in a private temporary directory. Pass an
 output path as the last argument to save it elsewhere. Use `--open` to open the
 preview or `--serve` to get a loopback URL for port forwarding. See [opening a
 preview](./docs/development.md#open-an-html-preview-locally-or-over-ssh) for details.
+
+Run `gh pr-overview --languages` to see the bundled grammars in descending
+size order. To build a smaller executable, use the
+[language picker](./docs/development.md#choose-tree-sitter-languages).
 
 ## GitHub Action
 

@@ -1,5 +1,7 @@
 # File plugins
 
+The Rust extension runs commands that specify `--plugin` with an external Node.js 22+ installation. The same build-time language selection applies to these commands.
+
 Pass a trusted installed package or local file to any command. Repeat
 `--plugin` in priority order. Plugins run with your Node process permissions.
 Only resolve packages from a trusted working directory. When reviewing an
