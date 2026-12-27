@@ -2,6 +2,7 @@ mod diff;
 mod git;
 mod parse;
 mod report;
+mod tui;
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     env, fs,
@@ -15,12 +16,14 @@ const HELP: &str = "Usage: gh pr-overview <pull-request-url> [output.html]
        gh pr-overview <commit> | <base>..<head> [output.html]
        gh pr-overview [--local | --staged | --unstaged] [output.html]
        gh-pr-overview <pull-request-url> [output.html]
+       gh pr-overview --tui [<pull-request-url> | <commit> | <base>..<head> | --local | --staged | --unstaged]
        gh pr-overview --summary [--local | --staged | --unstaged]
 
 Default: show uncommitted changes. A commit compares with its first parent.
   --local       Staged, unstaged and untracked changes against HEAD
   --staged      Index against HEAD
   --unstaged    Working tree and untracked files against index
+  --tui         Browse changes interactively in the terminal
   --open        Open report or serve a link over SSH
   --serve       Serve report over loopback until interrupted
   --summary     Markdown for GitHub Actions (BASE_SHA, HEAD_SHA)
@@ -86,6 +89,7 @@ fn serve(html: &str, open: bool) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let mut scope = None;
+    let mut interactive = false;
     let (mut open, mut serve_link, mut summary) = (false, false, false);
     let mut pos = vec![];
     let mut iter = args.iter();
@@ -129,6 +133,7 @@ fn main() -> Result<()> {
                 );
                 return Ok(());
             }
+            "--tui" => interactive = true,
             "--open" => open = true,
             "--serve" => serve_link = true,
             "--summary" => summary = true,
@@ -157,6 +162,13 @@ fn main() -> Result<()> {
     } else {
         None
     };
+    if interactive {
+        ensure!(
+            !open && !serve_link && !summary && pos.is_empty(),
+            "--tui cannot be combined with --open, --serve, --summary or an output path"
+        );
+        tui::check_terminal()?;
+    }
     ensure!(pos.len() <= 1, "{HELP}");
     let has = |k| env::var_os(k).is_some_and(|s| !s.is_empty());
     if open
@@ -187,6 +199,10 @@ fn main() -> Result<()> {
     }
     let target = git::target(input, scope, summary)?;
     let files = diff::analyze(&target)?;
+    if interactive {
+        drop(target.repo);
+        return tui::run(&target.title, &files);
+    }
     let text = report::render(&target, &files, summary);
     drop(files);
     // Release temporary Git objects before entering a long-lived preview server.

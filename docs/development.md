@@ -10,6 +10,7 @@ PR URLs also require an authenticated GitHub CLI.
 npm ci --ignore-scripts
 cargo build --release --locked
 ./target/release/gh-pr-overview --local
+./target/release/gh-pr-overview --tui
 ./target/release/gh-pr-overview --languages
 ```
 

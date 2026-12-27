@@ -68,6 +68,37 @@ Run `gh pr-overview --languages` to see the bundled grammars in descending
 size order. To build a smaller executable, use the
 [language picker](./docs/development.md#choose-tree-sitter-languages).
 
+### Terminal viewer (Rust)
+
+Use `--tui` to browse a snapshot of changes without writing an HTML report.
+The viewer accepts the same targets as the HTML preview.
+
+```sh
+gh pr-overview --tui                 # All uncommitted changes
+gh pr-overview --tui --staged
+gh pr-overview --tui HEAD
+gh pr-overview --tui main..HEAD
+gh pr-overview --tui https://github.com/OWNER/REPO/pull/123
+```
+
+Select a file or tracked entry to see its diff. Narrow terminals show the
+diff below the list. The same preview size limits apply as in the HTML report.
+
+| Key | Action |
+| --- | --- |
+| ↑ / ↓ or `k` / `j` | Move in the active pane |
+| Space | Fold or expand the current file |
+| Tab or Enter | Switch between the list and the diff |
+| `/` | Filter paths and entry names, then Enter to apply or Esc to clear |
+| `f` | Toggle the full function body when available |
+| Page Up / Page Down | Scroll the preview |
+| ← / → | Pan across long lines |
+| Home / End | Jump to the start or end of the active pane |
+| `q` or Ctrl+C | Quit |
+
+The viewer requires an interactive terminal. Use it separately from
+`--summary`, `--open`, `--serve` and HTML output paths.
+
 ## GitHub Action
 
 Save this workflow as `.github/workflows/pr-change-overview.yml` in your repository.
