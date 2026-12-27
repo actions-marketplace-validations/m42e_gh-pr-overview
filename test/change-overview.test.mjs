@@ -1301,8 +1301,11 @@ test("runs the prebuilt extension with bundled grammars, HTML, and an external p
     ]);
   `);
   write(".gitignore", "node_modules/\n");
+  // Keep the runner's own step summary outside this fixture.
+  const env = { ...process.env };
+  delete env.GITHUB_STEP_SUMMARY;
   const run = (...args) => execFileSync(process.env.PR_OVERVIEW_EXTENSION_BINARY, args, {
-    cwd: root, encoding: "utf8",
+    cwd: root, encoding: "utf8", env,
   }).trim();
   assert.match(run("--help"), /Usage: gh pr-overview/);
   const report = join(root, "report.html");
@@ -1321,5 +1324,9 @@ test("runs the prebuilt extension with bundled grammars, HTML, and an external p
     assert.equal(html.includes(">Release task<"), flags.length > 0);
     rmSync(report);
   }
-  assert.match(run("--summary", "--local"), /Uncommitted changes overview/);
+  const summary = run("--summary", "--local");
+  assert.match(summary, /Uncommitted changes overview/);
+  env.GITHUB_STEP_SUMMARY = join(root, ".git", "step-summary.md");
+  assert.equal(run("--summary", "--local"), "");
+  assert.equal(readFileSync(env.GITHUB_STEP_SUMMARY, "utf8").trim(), summary);
 });
